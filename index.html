@@ -1,0 +1,156 @@
+import pygame
+import sys
+
+# 초기화
+pygame.init()
+pygame.mixer.init()
+
+# 화면 설정
+WIDTH, HEIGHT = 800, 450
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("2D 격투: 전설의 시작")
+clock = pygame.time.Clock()
+
+# 사운드 로드 (파일이 있을 때 사용)
+# pygame.mixer.music.load("bgm.mp3")
+# pygame.mixer.music.play(-1) # 무한 반복
+# hit_sound = pygame.mixer.Sound("hit.wav")
+
+# 폰트 설정
+font = pygame.font.SysFont("malgungothic", 50) # 한글 폰트 설정
+
+class Player:
+    def __init__(self, x, y, color, controls, char_type="normal"):
+        self.rect = pygame.Rect(x, y, 60, 110)
+        self.color = color
+        self.controls = controls
+        self.hp = 100
+        self.vel_y = 0
+        self.is_jumping = False
+        self.is_attacking = False
+        self.attack_type = None
+        self.attack_timer = 0
+        self.direction = 1 if x < WIDTH/2 else -1
+        self.game_over = False
+
+        # 캐릭터 타입별 능력치 설정 (다양한 캐릭터)
+        if char_type == "speed": # 스피드형: 빠르지만 공격력이 약함
+            self.speed = 8
+            self.damage_mod = 0.8
+        elif char_type == "power": # 파워형: 느리지만 공격력이 강함
+            self.speed = 4
+            self.damage_mod = 1.5
+        else:
+            self.speed = 6
+            self.damage_mod = 1.0
+
+    def handle_input(self):
+        if self.game_over: return
+        keys = pygame.key.get_pressed()
+        
+        # 이동
+        if keys[self.controls['left']] and self.rect.left > 0:
+            self.rect.x -= self.speed
+            self.direction = -1
+        if keys[self.controls['right']] and self.rect.right > WIDTH: # 반대편 경계는 WIDTH
+            pass 
+        if keys[self.controls['right']] and self.rect.right < WIDTH:
+            self.rect.x += self.speed
+            self.direction = 1
+            
+        # 점프
+        if keys[self.controls['up']] and not self.is_jumping:
+            self.vel_y = -16
+            self.is_jumping = True
+
+        # 공격
+        if not self.is_attacking:
+            if keys[self.controls['punch']]: self.start_attack("punch")
+            if keys[self.controls['kick']]: self.start_attack("kick")
+            if keys[self.controls['special']]: self.start_attack("special")
+
+    def start_attack(self, type):
+        self.is_attacking = True
+        self.attack_type = type
+        self.attack_timer = 12
+
+    def update(self):
+        # 중력 및 바닥 충돌
+        self.vel_y += 1
+        self.rect.y += self.vel_y
+        if self.rect.bottom > HEIGHT - 30:
+            self.rect.bottom = HEIGHT - 30
+            self.is_jumping = False
+
+        # 공격 타이머 감소
+        if self.is_attacking:
+            self.attack_timer -= 1
+            if self.attack_timer <= 0:
+                self.is_attacking = False
+
+    def get_hitbox(self):
+        if not self.is_attacking: return None
+        # 기술별 판정 범위
+        offset = 40 * self.direction
+        if self.attack_type == "punch": return pygame.Rect(self.rect.centerx + offset, self.rect.y + 20, 40, 20)
+        if self.attack_type == "kick": return pygame.Rect(self.rect.centerx + offset, self.rect.y + 60, 60, 30)
+        if self.attack_type == "special": return pygame.Rect(self.rect.centerx + offset, self.rect.y, 100, 110)
+        return None
+
+# 조작키 설정
+p1_keys = {'left': pygame.K_LEFT, 'right': pygame.K_RIGHT, 'up': pygame.K_UP, 'punch': pygame.K_z, 'kick': pygame.K_x, 'special': pygame.K_c}
+p2_keys = {'left': pygame.K_a, 'right': pygame.K_d, 'up': pygame.K_w, 'punch': pygame.K_i, 'kick': pygame.K_o, 'special': pygame.K_p}
+
+# 캐릭터 생성 (타입 선택: "speed", "power", "normal")
+p1 = Player(100, 300, (0, 100, 255), p1_keys, char_type="speed")
+p2 = Player(600, 300, (255, 50, 50), p2_keys, char_type="power")
+
+winner_text = ""
+running = True
+
+while running:
+    screen.fill((30, 30, 30)) # 배경색 어둡게
+    pygame.draw.rect(screen, (80, 80, 80), (0, HEIGHT-30, WIDTH, 30)) # 바닥
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+    if not winner_text:
+        p1.handle_input()
+        p2.handle_input()
+        p1.update()
+        p2.update()
+
+        # 충돌 판정 및 승리 조건 체크
+        for attacker, defender in [(p1, p2), (p2, p1)]:
+            hb = attacker.get_hitbox()
+            if hb and hb.colliderect(defender.rect):
+                base_dmg = {"punch": 5, "kick": 10, "special": 25}[attacker.attack_type]
+                defender.hp -= base_dmg * attacker.damage_mod
+                attacker.is_attacking = False
+                # hit_sound.play() # 효과음 재생
+                
+                if defender.hp <= 0:
+                    defender.hp = 0
+                    winner_text = "PLAYER 1 WIN!" if attacker == p1 else "PLAYER 2 WIN!"
+
+    # 그리기
+    pygame.draw.rect(screen, p1.color, p1.rect)
+    pygame.draw.rect(screen, p2.color, p2.rect)
+    
+    # HP 바 (상단 UI)
+    pygame.draw.rect(screen, (200, 0, 0), (50, 30, 300, 25))
+    pygame.draw.rect(screen, (0, 255, 0), (50, 30, p1.hp * 3, 25))
+    pygame.draw.rect(screen, (200, 0, 0), (WIDTH - 350, 30, 300, 25))
+    pygame.draw.rect(screen, (0, 255, 0), (WIDTH - 350, 30, p2.hp * 3, 25))
+
+    # 승리 문구 출력
+    if winner_text:
+        text_surf = font.render(winner_text, True, (255, 255, 255))
+        screen.blit(text_surf, (WIDTH//2 - 150, HEIGHT//2 - 50))
+
+    pygame.display.flip()
+    clock.tick(60)
+
+pygame.quit()
